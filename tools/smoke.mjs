@@ -172,11 +172,13 @@ async function openPage(browser, { width, height, dpr = 1, mobile = false, query
 // 첫 화면 카드를 '소리 없이 보기'로 닫는다(카드가 수조 탭을 가로막으므로 탭 점검 전에 닫아야 한다).
 // 합성 click()은 키보드 조작처럼 취급되어 수조 포커스 링·조준경이 그려지므로 스크린샷을 위해 포커스를 푼다.
 const DISMISS = `(() => { const b = document.getElementById('intro-quiet'); const open = !document.getElementById('intro').hidden; if (open) { b.click(); document.getElementById('stage').blur(); } return open; })()`;
-// 보이는 UI 문구(캔버스 제외)에 한글이 남았는지 — 영어 화면 점검용. 언어 선택 목록의 '한국어'는 뺀다.
+// UI 문구(캔버스 제외)에 한글이 남았는지 — 영어 화면 점검용. 언어 선택 목록의 '한국어'는 뺀다.
+// 닫힌 계기판·장치 목록·시트처럼 숨어 있는 요소의 문구도 본다(열었을 때 한글이 남아 있으면 안 되므로).
 const HANGUL_LEFT = `(() => {
   const out = [];
   const walk = (el) => {
-    if (el.closest('[hidden]') || el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.tagName === 'OPTION' && el.lang === 'ko') return;
+    // lang="ko"로 표시한 요소(한국어로 바꾸는 버튼·선택지)와 장식용 브랜드명(파문 키커)은 일부러 한국어다
+    if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.lang === 'ko' || el.id === 'intro-kicker') return;
     for (const n of el.childNodes) {
       if (n.nodeType === 3 && /[\\uAC00-\\uD7A3]/.test(n.textContent)) out.push(n.textContent.trim().slice(0, 60));
       else if (n.nodeType === 1) walk(n);
@@ -186,6 +188,17 @@ const HANGUL_LEFT = `(() => {
   walk(document.body);
   if (/[\\uAC00-\\uD7A3]/.test(document.title)) out.push('title: ' + document.title);
   return out.filter((t) => t !== '언어 · Language');
+})()`;
+// 이미 퍼진 형식 v1 링크: 고정 표본을 풀어 기대값과 똑같은 수조가 나오는지(tools/share-v1-samples.json)
+const SHARE_V1 = JSON.parse(readFileSync(join(root, 'tools', 'share-v1-samples.json'), 'utf8')).samples;
+const SHARE_V1_FIXED = `(async () => {
+  const samples = ${JSON.stringify(SHARE_V1)};
+  const out = [];
+  for (const s of samples) {
+    const d = await window.__pamun.decodeShare(s.code).catch((e) => ({ error: String(e) }));
+    if (JSON.stringify(d) !== JSON.stringify(s.expect)) out.push(s.name);
+  }
+  return out;
 })()`;
 // 공유 링크 왕복: 지금 수조 → 코드 → 풀어서 울림돌·방울 시계 수가 같은지
 const SHARE_ROUNDTRIP = `(async () => {
@@ -251,6 +264,8 @@ async function runScenario(browser, name, viewport, { query = '', extra = false 
     checks.share = await page.evaluate(SHARE_ROUNDTRIP);
     if (!checks.share.ok) fails.push(`공유 링크 왕복 실패: ${JSON.stringify(checks.share)}`);
     if (!checks.share.rejectsGarbage) fails.push('망가진 공유 코드를 거부하지 않음');
+    checks.shareV1 = await page.evaluate(SHARE_V1_FIXED);
+    if (checks.shareV1.length) fails.push(`형식 v1 고정 표본이 같은 수조로 열리지 않음: ${checks.shareV1.join(' | ')}`);
     checks.record = await page.evaluate(RECORD);
     if (checks.record.supported && !(checks.record.started && checks.record.sheet && checks.record.href === 'blob:')) fails.push(`클립 녹화 실패: ${JSON.stringify(checks.record)}`);
   }
