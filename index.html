@@ -3373,6 +3373,8 @@ function closeIntro(withSound, viaKeyboard) {
   introOpen = false;
   introEl.hidden = true;
   root.classList.remove('intro-on');
+  // 버튼이 다시 보이므로 레인 라벨을 다시 비켜 그린다(visibility 변화는 ResizeObserver가 알려 주지 않음)
+  drawStatic();
   if (withSound && audioState === 'off') toggleSound();
   firstPaintT = performance.now();              // 첫 힌트(20 s)는 카드를 닫은 뒤부터 센다
   if (lastTankHint) { lastTankHint = false; setTimeout(() => toast(L.lastTank), 1500); }
