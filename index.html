@@ -1694,8 +1694,8 @@ function drawStatic() {
   c.strokeStyle = 'rgba(217,211,191,0.05)';
   c.lineWidth = 1;
   c.setLineDash([2, 4]);
-  for (let L = 1; L < LANES; L++) {
-    const [x0, y0] = toCss(0, L * LANE_H), [x1, y1] = toCss(TANK_W, L * LANE_H);
+  for (let lane = 1; lane < LANES; lane++) {
+    const [x0, y0] = toCss(0, lane * LANE_H), [x1, y1] = toCss(TANK_W, lane * LANE_H);
     c.beginPath();
     c.moveTo(Math.round(x0) + 0.5, Math.round(y0) + 0.5);
     c.lineTo(Math.round(x1) + 0.5, Math.round(y1) + 0.5);
@@ -1714,22 +1714,25 @@ function drawStatic() {
   c.shadowBlur = 3;
   const names = L.notes[scaleName];
   // 수조 위에 떠 있는 버튼(소리 · 녹화·공유·계기판 줄 · 무음 안내)에 가려지는 라벨은 그 버튼 왼쪽으로 비켜 놓는다
-  const obst = [soundBtn, $('actions'), $('mute-note')].map((el) => el.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0);
-  for (let L = 0; L < LANES; L++) {
-    const w = c.measureText(names[L]).width;
+  // visibility:hidden(첫 화면 카드가 열린 동안 등)인 버튼은 자리를 차지해도 보이지 않으므로 피하지 않는다
+  const obst = [soundBtn, $('actions'), $('mute-note')]
+    .filter((el) => getComputedStyle(el).visibility !== 'hidden')
+    .map((el) => el.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0);
+  for (let lane = 0; lane < LANES; lane++) {
+    const w = c.measureText(names[lane]).width;
     if (view.mode === 'land') {
       const margin = view.W - (r.x + r.w);
-      const y = toCss(TANK_W, laneV(L))[1] + fs * 0.36;
+      const y = toCss(TANK_W, laneV(lane))[1] + fs * 0.36;
       let x = margin >= 22 + w ? r.x + r.w + 6 : r.x + r.w - 6 - w;
       for (const b of obst) {
         if (x < b.right + 4 && x + w > b.left - 4 && y > b.top - 4 && y - fs < b.bottom + 4) x = Math.min(x, b.left - 6 - w);
       }
-      c.fillText(names[L], x, y);
+      c.fillText(names[lane], x, y);
     } else {
       const margin = r.y - (view.availY || 0);
-      const x = toCss(0, laneV(L))[0] - w / 2;
+      const x = toCss(0, laneV(lane))[0] - w / 2;
       const y = margin >= 22 ? r.y - 6 : r.y + 6 + fs;
-      c.fillText(names[L], x, y);
+      c.fillText(names[lane], x, y);
     }
   }
 }
@@ -1955,6 +1958,8 @@ function restoreSnapshot(sn) {
     const x = makeStone(d.u, d.lane); x.id = d.id; return x;
   });
   for (const x of [...walls, ...droppers, ...oscs, ...stones]) nextId = Math.max(nextId, x.id + 1);
+  if (sn.bpm !== undefined) setTempo(sn.bpm, false);
+  if (sn.depthMm !== undefined) setDepth(sn.depthMm, false);
   rebuildGeometry();
   selected = null;
   objectsChanged();
@@ -2973,7 +2978,8 @@ function poly(fn, t0, t1, n) { const p = []; for (let i = 0; i <= n; i++) { cons
 const MUSICBOX = [[2, 4, 1], [3, 6, -1], [4, 2, 1], [5, 5, -1], [6, 7, 1]];
 const MUSICBOX_DROP = [32, 18];
 function loadPreset(name, boot) {
-  if (!boot) pushUndo(snapshot());
+  // 오르골처럼 템포·수심을 바꾸는 프리셋도 있으므로, 프리셋 전환의 되돌리기는 둘도 되돌린다
+  if (!boot) pushUndo({ ...snapshot(), bpm, depthMm: depth * 10 });
   walls = []; glass = []; droppers = []; oscs = []; stones = []; selected = null;
   let msg = '';
   if (name === 'first') {
@@ -2993,7 +2999,7 @@ function loadPreset(name, boot) {
     for (const [a, b] of [[0, 15.5], [16.9, 22.7], [24.1, 36]]) walls.push(mkWall([22, a, 22, b]));
     oscs.push(makeOsc(10, 19.8, 8));
     droppers.push(makeDropper(6, 19.8, 0));
-    for (let L = 2; L <= 8; L++) stones.push(makeStone(48, L));
+    for (let lane = 2; lane <= 8; lane++) stones.push(makeStone(48, lane));
   } else if (name === 'echo') {
     const R = ceff * (60 / bpm) / 2 + wallHalf() - echoLag();   // 왕복 지연만큼 줄여 재집속이 정확히 1박(echoBeats와 같은 식)
     walls.push(mkWall(poly((a) => [32 + R * Math.cos(a), 19.8 + R * Math.sin(a)], 0, Math.PI * 2, 72), { cu: 32, cv: 19.8, R }));
@@ -3367,6 +3373,8 @@ function closeIntro(withSound, viaKeyboard) {
   introOpen = false;
   introEl.hidden = true;
   root.classList.remove('intro-on');
+  // 버튼이 다시 보이므로 레인 라벨을 다시 비켜 그린다(visibility 변화는 ResizeObserver가 알려 주지 않음)
+  drawStatic();
   if (withSound && audioState === 'off') toggleSound();
   firstPaintT = performance.now();              // 첫 힌트(20 s)는 카드를 닫은 뒤부터 센다
   if (lastTankHint) { lastTankHint = false; setTimeout(() => toast(L.lastTank), 1500); }
